@@ -54,6 +54,9 @@
 #include "../srv/tls.h"
 #include "../imap/imap.h"
 #include "../smtp/smtp.h"
+#ifdef VESMAIL_SMTP_SPOOL
+#include "../smtp/smtp_spool.h"
+#endif
 #include "../now/now.h"
 #include "../now/now_store.h"
 #include "../srv/conf.h"
@@ -189,7 +192,7 @@ int main(int argc, char **argv) {
     char *arg = NULL;
     enum { o_null, o_error, o_data, o_ver, o_a, o_f, o_x, o_v, o_tls, o_sni, o_demo, o_cap, o_rcpt, o_noenc, o_xchg, o_token,
 	o_help, o_dumpfd, o_conf, o_guard, o_input } op = o_null;
-    enum { cmd_null, cmd_enc, cmd_dec, cmd_smtp, cmd_imap, cmd_now, cmd_daemon } cmd = cmd_null;
+    enum { cmd_null, cmd_enc, cmd_dec, cmd_smtp, cmd_imap, cmd_now, cmd_spool, cmd_daemon } cmd = cmd_null;
     const struct { char op; char *argw; } argwords[] = {
 	{o_a, "account"}, {o_x, "debug"}, {o_v, "veskey"}, {o_v, "VESkey"}, {o_v, "unlock"}, {o_token, "token"},
 	{o_tls, "tls"}, {o_cap, "capabilities"}, {o_ver, "version"}, {o_rcpt, "rcpt"}, {o_noenc, "headers"},
@@ -198,6 +201,9 @@ int main(int argc, char **argv) {
     };
     const struct { char cmd; char *cmdw; } cmdwords[] = {
 	{cmd_enc, "encrypt"}, {cmd_dec, "decrypt"}, {cmd_smtp, "smtp"}, {cmd_imap, "imap"}, {cmd_now, "now"},
+#ifdef VESMAIL_SMTP_SPOOL
+	{cmd_spool, "spool"},
+#endif
 	{cmd_daemon, "daemon"}
     };
     struct {
@@ -440,6 +446,13 @@ int main(int argc, char **argv) {
 	    rs = vm_error(run_server(VESmail_server_new_now(cli_conf.optns), 0, 1));
 	    break;
 	}
+#ifdef VESMAIL_SMTP_SPOOL
+	case cmd_spool: {
+	    apply_conf(jVar_get(jconf, "spool"));
+	    rs = vm_error(run_server(VESmail_server_new_smtp_spool(cli_conf.optns), 0, 1));
+	    break;
+	}
+#endif
 	case cmd_daemon: {
 	    if (params.dumpfd) sscanf(params.dumpfd, "%d", &cli_conf.dumpfd);
 	    else cli_conf.dumpfd = -1;

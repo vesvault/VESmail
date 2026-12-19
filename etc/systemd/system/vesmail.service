@@ -5,3 +5,4 @@ Description=VESmail Proxy
 User=vesmail
 Group=vesmail
 ExecStart=/usr/bin/vesmail daemon -GG
+ExecReload=/bin/kill -HUP $MAINPID

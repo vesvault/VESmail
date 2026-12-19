@@ -34,9 +34,15 @@ struct VESmail;
 struct VESmail_optns;
 struct VESmail_server;
 struct VESmail_now_req;
+struct VESmail_parse;
+struct VESmail_header;
+struct libVES;
 struct jVar;
 
 char *VESmail_now_filename(const char *msgid, const char *email, struct VESmail_optns *optns);
+void VESmail_now_store_inject(struct VESmail_parse *root, int fd);
+struct libVES *VESmail_now_store_vrfy(struct VESmail_server *srv, struct VESmail_header *hdr);
+char *VESmail_now_store_filename(struct VESmail *mail, int *err);
 struct VESmail *VESmail_now_store_apply(struct VESmail *mail);
 struct VESmail_xform *VESmail_now_store_put(struct VESmail_server *srv);
 int VESmail_now_store_reqStack(struct VESmail_now_req *req);

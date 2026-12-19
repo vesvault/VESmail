@@ -73,6 +73,9 @@ const char *VESmail_cli_help =
  " \x1b[1mvesmail encrypt\x1b[0m -a <VESmail_account>\n"
  " \x1b[1mvesmail decrypt\x1b[0m -a <VESmail_account>\n"
  " \x1b[1mvesmail now\x1b[0m [--tls]\n"
+#ifdef VESMAIL_SMTP_SPOOL
+ " \x1b[1mvesmail spool\x1b[0m [--tls]\n"
+#endif
  " \x1b[1mvesmail daemon\x1b[0m [--guard]\n"
  "\n";
 

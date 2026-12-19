@@ -243,6 +243,12 @@ int VESmail_conf_setpstr(char ***d, jVar *b, int f) {
 
 #ifndef VESMAIL_LOCAL
 
+void VESmail_conf_setdeny(unsigned char *deny, jVar *allow, int f) {
+    if (!allow) return;
+    if (jVar_getBool(allow)) *deny &= ~f;
+    else *deny |= f;
+}
+
 void VESmail_conf_apply(VESmail_conf *conf, jVar *jconf) {
     VESmail_conf_setstr(&conf->optns->acl, jVar_get(jconf, "acl"));
     VESmail_conf_setstr(&conf->optns->now.url, jVar_get(jconf, "now-url"));
@@ -258,6 +264,9 @@ void VESmail_conf_apply(VESmail_conf *conf, jVar *jconf) {
 	if (VESmail_conf_setpstr(&conf->now.headers, jVar_get(jnow, "headers"), (conf->allocd & VESmail_conf_ALLOCD_now_headers))) conf->allocd |= VESmail_conf_ALLOCD_now_headers;
 	jVar *max = jVar_get(jnow, "maxsize");
 	if (jVar_isInt(max)) conf->now.maxSize = jVar_getInt(max);
+	VESmail_conf_setdeny(&conf->now.deny, jVar_get(jnow, "put"), VESMAIL_NOW_DENY_PUT);
+	VESmail_conf_setdeny(&conf->now.deny, jVar_get(jnow, "decrypt"), VESMAIL_NOW_DENY_DECRYPT);
+	VESmail_conf_setdeny(&conf->now.deny, jVar_get(jnow, "probe"), VESMAIL_NOW_DENY_PROBE);
 	jVar *ws = jVar_get(jnow, "websock");
 	if (ws) {
 	    if (conf->allocd & VESmail_conf_ALLOCD_now_websock) jVar_free(conf->now.websock);
@@ -284,6 +293,12 @@ void VESmail_conf_apply(VESmail_conf *conf, jVar *jconf) {
     if (VESmail_conf_setpstr(&conf->optns->bcc, jVar_get(jconf, "bcc"), (conf->allocd & VESmail_conf_ALLOCD_bcc))) conf->allocd |= VESmail_conf_ALLOCD_bcc;
     jVar *jovrs = jVar_get(jconf, "overrides");
     if (jovrs) conf->overrides = jVar_getEnum(jovrs, VESmail_override_modes);
+#ifdef VESMAIL_SMTP_SPOOL
+    jVar *jsprcpt = jVar_get(jconf, "spool-rcpt");
+    if (jsprcpt) conf->spoolRcpt = jsprcpt;
+    jVar *jspstrip = jVar_get(jconf, "spool-strip");
+    if (jspstrip) conf->spoolStrip = jspstrip;
+#endif
 #ifdef VESMAIL_NOW_OAUTH
     jVar *joauth = jVar_get(jconf, "oauth-key");
     if (joauth) {
@@ -403,6 +418,10 @@ void VESmail_conf_addwebsock(VESmail_conf *conf, struct VESmail_conf_daemon *cd)
     struct VESmail_conf_daemon *c;
     for (c = cd; c->type; c++) {
 	if (c->conf && !c->conf->now.websock) c->conf->now.websock = ws;
+#ifdef VESMAIL_SMTP_SPOOL
+	/* Through the websocket the spool would see every peer as local */
+	if (!strcmp(c->type, "spool")) continue;
+#endif
 	if (jVar_get(ws, c->type)) continue;
 	jVar *cf = jVar_put(jVar_put(jVar_object(), "host", jVar_string(conf->hostname)), "port", jVar_string(c->port));
 	if (c->conf->tls && c->conf->tls->persist) jVar_put(cf, "tls", jVar_put(jVar_object(), "persist", jVar_bool(1)));

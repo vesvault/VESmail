@@ -103,7 +103,11 @@ void VESmail_smtp_fn_free(VESmail_server *srv, int final) {
 }
 
 VESmail_server *VESmail_server_new_smtp(VESmail_optns *optns) {
-    VESmail_server *srv = VESmail_server_init(malloc(sizeof(VESmail_server) + sizeof(VESmail_smtp)), optns);
+    return VESmail_server_init_smtp(malloc(sizeof(VESmail_server) + sizeof(VESmail_smtp)), optns);
+}
+
+VESmail_server *VESmail_server_init_smtp(VESmail_server *srv0, VESmail_optns *optns) {
+    VESmail_server *srv = VESmail_server_init(srv0, optns);
     srv->type = "smtp";
     VESmail_smtp *smtp = VESMAIL_SMTP(srv);
     srv->debugfn = &VESmail_smtp_debug;
@@ -117,6 +121,10 @@ VESmail_server *VESmail_server_new_smtp(VESmail_optns *optns) {
     smtp->track = NULL;
     smtp->debug = NULL;
     smtp->lf = "\r\n";
+#ifdef VESMAIL_SMTP_SPOOL
+    smtp->cmdfn = NULL;
+    smtp->overfn = NULL;
+#endif
 
     srv->req_in = VESmail_xform_new_smtp_cmd(srv);
 

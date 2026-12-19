@@ -44,6 +44,7 @@
 #include "../VESmail.h"
 #include "../srv/server.h"
 #include "../srv/tls.h"
+#include "../srv/conf.h"
 #include "../lib/xform.h"
 #include "../lib/optns.h"
 #include "../imap/imap.h"
@@ -184,7 +185,9 @@ int VESmail_now_probe(VESmail_server *srv, jVar *uconf, const char *token) {
 int VESmail_now_probe_postStack(VESmail_server *srv, jVar *req) {
     jVar *conn = jVar_get(req, "probe");
     if (!conn) return VESMAIL_E_HOLD;
-    int r = VESmail_now_probe(srv, conn, jVar_getStringP(jVar_get(req, "token")));
+    int r = VESmail_now_DENY(srv, VESMAIL_NOW_DENY_PROBE)
+	? VESmail_now_errorlog(srv, 403, "Probe is not available here\r\n", "POST[probe]", NULL)
+	: VESmail_now_probe(srv, conn, jVar_getStringP(jVar_get(req, "token")));
     libVES_cleanseJVar(req);
     jVar_free(req);
     return r;

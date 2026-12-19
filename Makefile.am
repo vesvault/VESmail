@@ -100,6 +100,11 @@ smtp/smtp_start.h \
 smtp/smtp_proxy.h \
 smtp/smtp_xves.h
 
+if VESMAIL_SMTP_SPOOL
+SMTP_CFILES += smtp/smtp_spool.c
+SMTP_HFILES += smtp/smtp_spool.h
+endif
+
 NOW_CFILES = now/now.c \
 now/now_store.c \
 now/now_probe.c \
@@ -155,6 +160,9 @@ vesmail_CFLAGS += -DVESMAIL_CURLSH
 endif
 if VESMAIL_NOW_OAUTH
 vesmail_CFLAGS += -DVESMAIL_NOW_OAUTH
+endif
+if VESMAIL_SMTP_SPOOL
+vesmail_CFLAGS += -DVESMAIL_SMTP_SPOOL
 endif
 
 vesmail_SOURCES = $(LIB_CFILES) $(SRV_CFILES) $(IMAP_CFILES) $(SMTP_CFILES) $(NOW_CFILES) $(CLI_CFILES) \

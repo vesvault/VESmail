@@ -215,9 +215,15 @@ multi-host environment, loading a per-host config based on the negotiated SNI ho
 SNI configs reload automatically when modified.
 
 The internal daemonizer runs each configured proxy, and each session, in its own thread.
-On \*nix, `SIGHUP` triggers a graceful shutdown and `SIGTERM` a forced one. The guard
-option (`-G` / `--guard`) starts a guard process that keeps the listening sockets and
-restarts terminated workers; `SIGHUP` to the guard does a graceful worker restart.
+On \*nix, `SIGINT` triggers a graceful shutdown (open sessions finish) and `SIGTERM` a
+forced one. The guard option (`-G` / `--guard`, once per worker: `-GG` runs two) starts a
+guard process that keeps the listening sockets and restarts terminated workers.
+
+`SIGHUP` to the guard reloads: the running workers finish their sessions and exit while
+new ones take new connections at once, so no connection is refused or cut. The new
+workers read the TLS certificate and key afresh, so a renewed certificate goes live this
+way (`systemctl reload`, with `ExecReload=/bin/kill -HUP $MAINPID`). A reload does not
+reread the config: restart for that. Without the guard, `SIGHUP` does nothing.
 
 Sample configs are in `etc/vesmail/` (proxies), `etc/xinetd.d/` (external daemonizer) and
 `etc/systemd/` (internal).

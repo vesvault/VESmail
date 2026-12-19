@@ -33,6 +33,7 @@
 struct VESmail_server;
 struct VESmail_optns;
 struct VESmail_smtp_reply;
+struct VESmail_smtp_cmd;
 
 #define VESMAIL_SMTP_VERBS() \
 VESMAIL_VERB(HELO) \
@@ -89,6 +90,10 @@ typedef struct VESmail_smtp {
     } *debug;
     const char *lf;
     char **pbcc;
+#ifdef VESMAIL_SMTP_SPOOL
+    int (* cmdfn)(struct VESmail_server *, struct VESmail_smtp_cmd *);
+    int (* overfn)(struct VESmail_server *);
+#endif
 } VESmail_smtp;
 
 #define	VESMAIL_MERR_BCC	0x0200
@@ -119,5 +124,7 @@ extern const char *VESmail_smtp_modes[];
 #endif
 
 struct VESmail_server *VESmail_server_new_smtp(struct VESmail_optns *optns);
+struct VESmail_server *VESmail_server_init_smtp(struct VESmail_server *srv, struct VESmail_optns *optns);
+void VESmail_smtp_fn_free(struct VESmail_server *srv, int final);
 int VESmail_smtp_debug_flush(struct VESmail_server *srv, int code, int dsn);
 #define VESmail_smtp_get_bcc(srv)	(srv->optns->bcc)

@@ -55,6 +55,21 @@
 #include <sys/wait.h>
 
 
+/***************************************************************************
+ * The guard holds the listening sockets and keeps nworkers worker processes
+ * serving them; a worker that dies is replaced 30 s later.
+ *
+ * SIGINT and SIGTERM go on to the workers (a graceful or a forced stop), and
+ * the guard exits when the last one has.
+ *
+ * SIGHUP is a reload. Each worker running then is told to finish its sessions
+ * and exit (SIGINT), and as many new ones start at once on the same sockets,
+ * so new connections are never left unserved and none in progress is cut.
+ * A worker reads the TLS certificate and key at its first handshake, so the
+ * new ones serve the files as they are at the reload; the config is the
+ * guard's, read at start. A reload waits while the workers of an earlier one
+ * still hold the slots it needs (there are nworkers * 2).
+ ***************************************************************************/
 int VESmail_guard(VESmail_daemon **daemons, int nworkers) {
     if (!nworkers) return 1;
     int total = nworkers * 2;
@@ -64,12 +79,19 @@ int VESmail_guard(VESmail_daemon **daemons, int nworkers) {
 	if (r) return r;
     }
     pid_t *workers = malloc(total * sizeof(pid_t));
+    char *draining = malloc(total);
     int i;
-    for (i = 0; i < total; i++) workers[i] = 0;
+    for (i = 0; i < total; i++) {
+	workers[i] = 0;
+	draining[i] = 0;
+    }
     VESmail_arch_log("guard started");
     long long int tnext = time(NULL);
     char sig = 0;
     int ct = 0;
+    int ndrain = 0;
+    int spawn = 0;
+    int deferred = 0;
     while (1) {
 	if (VESmail_daemon_SIG != sig) {
 	    sig = VESmail_daemon_SIG;
@@ -79,28 +101,55 @@ int VESmail_guard(VESmail_daemon **daemons, int nworkers) {
 		    kill(workers[i], sig);
 		}
 	    }
-	    if (sig == SIGHUP) VESmail_daemon_SIG = 0;
+	}
+	if (VESmail_daemon_HUP && !sig) {
+	    if (total - ct >= nworkers) {
+		VESmail_daemon_HUP = 0;
+		VESmail_arch_log("guard reload workers=%d", ct - ndrain);
+		for (i = 0; i < total; i++) {
+		    if (workers[i] && !draining[i]) {
+			VESmail_arch_log("guard drain pid=%d", workers[i]);
+			kill(workers[i], VESMAIL_DAEMON_SIG_DOWN);
+			draining[i] = 1;
+			ndrain++;
+		    }
+		}
+		spawn = nworkers;
+		deferred = 0;
+	    } else if (!deferred) {
+		VESmail_arch_log("guard reload deferred draining=%d", ndrain);
+		deferred = 1;
+	    }
 	}
 	for (i = 0; i < total; i++) {
 	    if (workers[i]) {
-		int st;
+		int st = 0;
 		int r = waitpid(workers[i], &st, WNOHANG);
 		if (r > 0 || (r < 0 && errno == ECHILD)) {
-		    VESmail_arch_log("worker died pid=%d st=%d", workers[i], st);
+		    if (draining[i]) {
+			VESmail_arch_log("worker drained pid=%d st=%d", workers[i], st);
+			draining[i] = 0;
+			ndrain--;
+		    } else {
+			VESmail_arch_log("worker died pid=%d st=%d", workers[i], st);
+			tnext = time(NULL) + 30;
+		    }
 		    workers[i] = 0;
 		    ct--;
-		    tnext = time(NULL) + 30;
 		}
-	    } else if ((!sig && ct < nworkers && time(NULL) >= tnext) || sig == SIGHUP) {
+	    } else if (!sig && (spawn > 0 || (ct - ndrain < nworkers && time(NULL) >= tnext))) {
 		int f = fork();
 		if (f < 0) {
 		    tnext = time(NULL) + 60;
+		    spawn = 0;
 		    break;
 		} else if (f) {
 		    workers[i] = f;
 		    ct++;
+		    if (spawn > 0) spawn--;
 		} else {
 		    free(workers);
+		    free(draining);
 		    VESmail_arch_log("worker started");
 		    for (pd = daemons; *pd; pd++) {
 			(*pd)->flags |= VESMAIL_DMF_KEEPSOCK;
@@ -114,6 +163,7 @@ int VESmail_guard(VESmail_daemon **daemons, int nworkers) {
     }
     VESmail_arch_log("guard exiting sig=%d", sig);
     free(workers);
+    free(draining);
     return 0;
 }
 

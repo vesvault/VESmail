@@ -44,6 +44,9 @@
 #include "../VESmail.h"
 #include "../imap/imap.h"
 #include "../smtp/smtp.h"
+#ifdef VESMAIL_SMTP_SPOOL
+#include "../smtp/smtp_spool.h"
+#endif
 #include "../now/now.h"
 #include "../util/jTree.h"
 #include "arch.h"
@@ -77,6 +80,10 @@ VESmail_daemon *VESmail_daemon_new(struct VESmail_conf_daemon *cd) {
 	daemon->srvfn = &VESmail_server_new_smtp;
     } else if (!strcmp(cd->type, "now")) {
 	daemon->srvfn = &VESmail_server_new_now;
+#ifdef VESMAIL_SMTP_SPOOL
+    } else if (!strcmp(cd->type, "spool")) {
+	daemon->srvfn = &VESmail_server_new_smtp_spool;
+#endif
     } else {
 	daemon->srvfn = NULL;
     }
@@ -154,6 +161,10 @@ int VESmail_daemon_listen(VESmail_daemon *daemon) {
 }
 
 int VESmail_daemon_sock_run(struct VESmail_daemon_sock *sk) {
+    // Shut down (SIGINT, SIGTERM): never listened on again. A draining
+    // process would otherwise bind a socket of its own (SO_REUSEPORT) and
+    // take a share of the new connections it no longer serves.
+    if (sk->sock == VESMAIL_DMSK_DOWN) return 0;
     if (sk->sock < 0) while (VESmail_daemon_sock_listen(sk)) {
 	if (sk->daemon->flags & VESMAIL_DMF_NB) return VESMAIL_E_CONN;
 	VESmail_arch_usleep(15000000);
@@ -275,9 +286,13 @@ void VESmail_daemon_snifree(VESmail_daemon *daemon) {
 #endif
 
 char VESmail_daemon_SIG = 0;
+volatile char VESmail_daemon_HUP = 0;
 
 void VESmail_daemon_sigfn(int sig) {
-    if (sig == VESMAIL_DAEMON_SIG_BRK) return;
+    if (sig == VESMAIL_DAEMON_SIG_BRK) {
+	VESmail_daemon_HUP = 1;
+	return;
+    }
     if (sig == VESMAIL_DAEMON_SIG_TERM || !VESmail_daemon_SIG) VESmail_daemon_SIG = sig;
 }
 

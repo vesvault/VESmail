@@ -70,17 +70,19 @@ typedef struct VESmail_daemon {
 #endif
 
 
-// SIGHUP
+// SIGHUP: the daemon also sends it to its own threads to break a blocking
+// call (VESmail_arch_thread_kill), so it never stops anything. It sets
+// VESmail_daemon_HUP, which only the guard reads, as a reload.
 #ifndef VESMAIL_DAEMON_SIG_BRK
 #define VESMAIL_DAEMON_SIG_BRK		1
 #endif
 
-// SIGINT
+// SIGINT: graceful, the sessions finish
 #ifndef VESMAIL_DAEMON_SIG_DOWN
 #define VESMAIL_DAEMON_SIG_DOWN		2
 #endif
 
-// SIGTERM
+// SIGTERM: forced, the sessions are killed
 #ifndef VESMAIL_DAEMON_SIG_TERM
 #define VESMAIL_DAEMON_SIG_TERM		15
 #endif
@@ -89,6 +91,7 @@ typedef struct VESmail_daemon {
 #define VESMAIL_DAEMON_DEBUG(daemon, level, code)	if ((daemon)->debug >= (level)) { code; }
 
 extern char VESmail_daemon_SIG;
+extern volatile char VESmail_daemon_HUP;
 
 struct VESmail_daemon *VESmail_daemon_new(struct VESmail_conf_daemon *cd);
 int VESmail_daemon_listen(struct VESmail_daemon *daemon);

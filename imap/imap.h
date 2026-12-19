@@ -148,9 +148,14 @@ struct VESmail_imap_token *VESmail_imap_rsp_new(struct VESmail_imap_token *tag, 
 
 struct VESmail_imap_token *VESmail_imap_caps(struct VESmail_server *srv, struct VESmail_imap_token *token, int start);
 
+/* token->list[idx] must be present and pass VESmail_imap_token_is<type>().
+ * A pending literal as the last argument is continued, and the request is
+ * processed again when it is complete. */
 #define VESmail_imap_ARG_CHK(err, srv, token, idx, type)	if (err >= 0) {\
     if (token->len > idx) {\
-	if (token->len == idx + 1 && token->state == VESMAIL_IMAP_P_CONT) {\
+	if (!VESmail_imap_token_is ## type(token->list[idx])) {\
+	    err = VESMAIL_E_PARAM;\
+	} else if (token->len == idx + 1 && token->state == VESMAIL_IMAP_P_CONT) {\
 	    err = VESmail_imap_cont(srv, "OK");\
 	    if (err >= 0) return err;\
 	}\

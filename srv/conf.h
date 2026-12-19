@@ -65,14 +65,24 @@ typedef struct VESmail_conf {
 	int (* feedbackFn)(const char *fbk);
 	struct jVar *websock;
 	long long int maxSize;
+	unsigned char deny;
     } now;
     struct VESmail_now_oauth *oauth;
+#ifdef VESMAIL_SMTP_SPOOL
+    struct jVar *spoolRcpt;
+    struct jVar *spoolStrip;
+#endif
     int abuseSense;
     int dumpfd;
     char overrides;
     char guard;
     char allocd;
 } VESmail_conf;
+
+/* now.deny: requests the Now server refuses, "now": {"put": false, ...} */
+#define	VESMAIL_NOW_DENY_PUT		0x01
+#define	VESMAIL_NOW_DENY_DECRYPT	0x02
+#define	VESMAIL_NOW_DENY_PROBE		0x04
 
 struct VESmail_conf_daemon {
     const char *type;

@@ -156,6 +156,45 @@ VESmail *VESmail_now_store_apply(VESmail *mail) {
 }
 
 
+libVES *VESmail_now_store_vrfy(VESmail_server *srv, VESmail_header *hdr) {
+    char vrfy[80];
+    const char *s = hdr->val;
+    const char *tail = hdr->key + hdr->len;
+    char *d = vrfy;
+    while (s < tail && d < vrfy + sizeof(vrfy) - 1) {
+	char c = *s++;
+	switch (c) {
+	    case ' ': case '\t': case '\r': case '\n':
+		if (d == vrfy) continue;
+	    case ';': case ',':
+		c = 0;
+	    default:
+		*d++ = c;
+	}
+	if (!c) break;
+    }
+    *d = 0;
+    libVES *ves = libVES_fromRef(NULL);
+    VESmail_tls_initVES(ves);
+    libVES_setSessionToken(ves, vrfy);
+    if (srv->debug > VESMAIL_DEBUG_LIBVES) ves->debug = srv->debug - VESMAIL_DEBUG_LIBVES;
+    return ves;
+}
+
+char *VESmail_now_store_filename(VESmail *mail, int *err) {
+    libVES_VaultItem *vi = VESmail_get_vaultItem(mail);
+    if (!vi || !vi->id) {
+	*err = VESMAIL_E_VES;
+	return NULL;
+    }
+    libVES_File *fi = libVES_VaultItem_getFile(vi);
+    libVES_User *u = libVES_File_getCreator(fi);
+    char *fname = VESmail_now_filename(mail->msgid, libVES_User_getEmail(u), mail->optns);
+    if (!fname) *err = VESMAIL_E_DENIED;
+    return fname;
+}
+
+
 #define VESmail_now_store_error(srv, code, err)	(VESmail_now_log(srv, "PUT", code, NULL), VESmail_now_error(srv, code, err))
 #define VESmail_now_store_error_msg(srv, code, err, mail)	(VESmail_now_log(srv, "PUT", code, "msgid", (mail)->msgid, NULL), VESmail_now_error(srv, code, err))
 
@@ -165,12 +204,11 @@ int VESmail_now_store_hdrpush(VESmail_parse *parse, VESmail_header *hdr, int buf
     if (!mail->msgid || !srv->ves) return VESMAIL_E_HOLD;
     if (!mail->ves) {
 	mail->ves = srv->ves;
-	libVES_VaultItem *vi = VESmail_get_vaultItem(mail);
-	if (!vi || !vi->id) return VESmail_now_store_error(srv, 503, "Failed to retrieve Message-ID\r\n");
-	libVES_File *fi = libVES_VaultItem_getFile(vi);
-	libVES_User *u = libVES_File_getCreator(fi);
-	char *fname = VESmail_now_filename(mail->msgid, libVES_User_getEmail(u), mail->optns);
-	if (!fname) return VESmail_now_store_error_msg(srv, 401, "Failed to retrieve the creator info\r\n", mail);
+	int err;
+	char *fname = VESmail_now_store_filename(mail, &err);
+	if (!fname) return err == VESMAIL_E_VES
+	    ? VESmail_now_store_error(srv, 503, "Failed to retrieve Message-ID\r\n")
+	    : VESmail_now_store_error_msg(srv, 401, "Failed to retrieve the creator info\r\n", mail);
 	int fd = VESmail_arch_creat(fname);
 	free(fname);
 	if (fd < 0) return VESmail_now_store_error_msg(srv, 403, "Error opening the spool file\r\n", mail);
@@ -185,29 +223,7 @@ int VESmail_now_store_hdrproc(VESmail_parse *parse, VESmail_header *hdr) {
     VESmail_server *srv = parse->ref;
     switch (hdr->type) {
 	case VESMAIL_H_VRFY:
-	    if (!srv->ves && hdr->val) {
-		char vrfy[80];
-		const char *s = hdr->val;
-		const char *tail = hdr->key + hdr->len;
-		char *d = vrfy;
-		while (s < tail && d < vrfy + sizeof(vrfy) - 1) {
-		    char c = *s++;
-		    switch (c) {
-			case ' ': case '\t': case '\r': case '\n':
-			    if (d == vrfy) continue;
-			case ';': case ',':
-			    c = 0;
-			default:
-			    *d++ = c;
-		    }
-		    if (!c) break;
-		}
-		*d = 0;
-		srv->ves = libVES_fromRef(NULL);
-		VESmail_tls_initVES(srv->ves);
-		libVES_setSessionToken(srv->ves, vrfy);
-		if (srv->debug > VESMAIL_DEBUG_LIBVES) srv->ves->debug = srv->debug - VESMAIL_DEBUG_LIBVES;
-	    }
+	    if (!srv->ves && hdr->val) srv->ves = VESmail_now_store_vrfy(srv, hdr);
 	    return rs;
 	case VESMAIL_H_BLANK:
 	    if (!srv->ves) {
@@ -258,7 +274,7 @@ VESmail_xform *VESmail_now_store_put(VESmail_server *srv) {
 }
 
 int VESmail_now_store_reqStack(VESmail_now_req *req) {
-    if (strcmp(req->method, "PUT")) return VESMAIL_E_HOLD;
+    if (strcmp(req->method, "PUT") || VESmail_now_DENY(req->xform->server, VESMAIL_NOW_DENY_PUT)) return VESMAIL_E_HOLD;
     if (!(req->xform->chain = VESmail_now_store_put(req->xform->server))) return VESMAIL_E_HOLD;
     VESmail_now_req_cont(req);
     return 0;
@@ -275,8 +291,10 @@ int VESmail_now_store_postStack(VESmail_server *srv, jVar *req) {
     if (srv->debug > 1) ves->debug = srv->debug - 1;
     VESmail_tls_initVES(ves);
     if (token) libVES_setSessionToken(ves, token);
-    if (veskey && (!jVar_isString(veskey) || !libVES_unlock(ves, veskey->len, veskey->vString))) {
-	rs = VESmail_now_errorlog(srv, 401, "Unlock failed\r\n", "POST[store]", "msgid", msgid);
+    if (veskey && VESmail_now_DENY(srv, VESMAIL_NOW_DENY_DECRYPT)) {
+	rs = VESmail_now_errorlog(srv, 403, "Decryption is not available here\r\n", "POST[store]", "msgid", msgid, NULL);
+    } else if (veskey && (!jVar_isString(veskey) || !libVES_unlock(ves, veskey->len, veskey->vString))) {
+	rs = VESmail_now_errorlog(srv, 401, "Unlock failed\r\n", "POST[store]", "msgid", msgid, NULL);
     } else if (msgid) {
 	libVES_Ref *msgref = libVES_External_new(srv->optns->vesDomain, msgid);
 	libVES_VaultItem *vi = libVES_VaultItem_get(msgref, ves);
@@ -293,7 +311,7 @@ int VESmail_now_store_postStack(VESmail_server *srv, jVar *req) {
 	int fd = VESmail_arch_openr(fname);
 	if (fd >= 0) {
 	    if (!VESmail_tls_server_allow_plain(srv)) {
-		rs = VESmail_now_errorlog(srv, 426, "TLS required\r\n", "POST[store]", "msgid", msgid);
+		rs = VESmail_now_errorlog(srv, 426, "TLS required\r\n", "POST[store]", "msgid", msgid, NULL);
 	    } else {
 		VESmail *mail = VESmail_new_decrypt(ves, srv->optns);
 		if (!veskey) mail->flags |= VESMAIL_F_PASS;
@@ -311,7 +329,7 @@ int VESmail_now_store_postStack(VESmail_server *srv, jVar *req) {
 		    if (r >= 0) rs += r;
 		    else rs = r;
 		}
-		VESmail_set_out(mail, (srv->req_in->chain ? srv->req_in->chain : srv->rsp_out));
+		VESmail_set_out(mail, srv->rsp_out);
 		int rd;
 		while (rs >= 0 && (rd = VESmail_arch_read(fd, buf, sizeof(buf))) > 0) {
 		    r = VESmail_convert(mail, NULL, 0, buf, rd);
@@ -330,9 +348,9 @@ int VESmail_now_store_postStack(VESmail_server *srv, jVar *req) {
 	    }
 	    VESmail_arch_close(fd);
 	} else if (!email) {
-	    rs = VESmail_now_errorlog(srv, 403, "Invalid token or messageId\r\n", "POST[store]", "msgid", msgid);
+	    rs = VESmail_now_errorlog(srv, 403, "Invalid token or messageId\r\n", "POST[store]", "msgid", msgid, NULL);
 	} else {
-	    rs = VESmail_now_errorlog(srv, 404, "This message is not spooled here\r\n", "POST[store]", "msgid", msgid);
+	    rs = VESmail_now_errorlog(srv, 404, "This message is not spooled here\r\n", "POST[store]", "msgid", msgid, NULL);
 	}
 	free(fname);
 	libVES_VaultItem_free(vi);

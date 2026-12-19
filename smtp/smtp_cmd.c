@@ -224,6 +224,13 @@ int VESmail_smtp_cmd_xform_fn(VESmail_xform *xform, int final, const char *src, 
 				rs += r;
 				s0 = lf + 1;
 			    }
+#ifdef VESMAIL_SMTP_SPOOL
+			    if (smtp->overfn) {
+				r = smtp->overfn(srv);
+				if (r < 0) return r;
+				rs += r;
+			    } else
+#endif
 			    VESmail_smtp_proxy_over(srv);
 			} else if (smtp->mail && s[1] == '.') {
 			    r = VESmail_convert(smtp->mail, NULL, 0, s0, s - s0 + 1);
@@ -249,6 +256,12 @@ int VESmail_smtp_cmd_xform_fn(VESmail_xform *xform, int final, const char *src, 
 	    }
 	    case VESMAIL_SMTP_S_INIT:
 	    case VESMAIL_SMTP_S_START:
+#ifdef VESMAIL_SMTP_SPOOL
+		if (smtp->cmdfn) {
+		    cmdfn = smtp->cmdfn;
+		    break;
+		}
+#endif
 		cmdfn = &VESmail_smtp_start_cmd;
 		break;
 	    case VESMAIL_SMTP_S_PROXY:
@@ -283,7 +296,7 @@ int VESmail_smtp_cmd_xform_fn(VESmail_xform *xform, int final, const char *src, 
 	};
 	VESmail_smtp_cmd_parse(&cmd);
 	r = cmdfn(srv, &cmd);
-	s = endl;
+	s0 = s = endl;
 	if (r < 0) return r;
 	rs += r;
     }
