@@ -184,9 +184,9 @@ Useful `configure` switches: `--without-x509store`, `--without-curlsh`,
 `--without-now-oauth`.
 
 Windows uses the same GNU toolchain under [MSYS2](https://www.msys2.org/). From the
-**MSYS2 MinGW 64-bit** shell, install the dependencies (`mingw-w64-x86_64-gcc`,
+**MSYS2 UCRT64** shell, install the dependencies (`mingw-w64-ucrt-x86_64-gcc`,
 `-openssl`, `-curl`, `-liboqs`, plus `autoconf automake libtool make`), build and install
-libVES into `/mingw64`, then build VESmail with `./configure && make`. The
+libVES into `/ucrt64`, then build VESmail with `./configure && make`. The
 [CI workflow](.github/workflows/ci.yml) shows the exact dependency chain for Linux, macOS
 and Windows.
 
